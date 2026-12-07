@@ -20,7 +20,6 @@
   --guitar:#D85A30;--guitar-bg:#FAECE7;--guitar-t:#712B13;
   --jogos:#D4537E;--jogos-bg:#FBEAF0;--jogos-t:#72243E;
   --trab:#5C6B80;--trab-bg:#DDE3EB;--trab-t:#2B3646;
-  --meta:#8A6D3B;--meta-bg:#F0E6D2;--meta-t:#5A4318;
 }
 body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);min-height:100vh}
 
@@ -196,7 +195,6 @@ const ITEMS = [
   {key:'jogos',  name:'Jogos',          color:'var(--jogos)',  bg:'var(--jogos-bg)',  text:'var(--jogos-t)'},
   {key:'estudo', name:'Estudo',         color:'var(--estudo-t)',bg:'var(--estudo)',   text:'var(--estudo-t)', short:'Estudo'},
   {key:'trab',   name:'Trabalho',       color:'var(--trab)',   bg:'var(--trab-bg)',   text:'var(--trab-t)',   short:'Trabalho'},
-  {key:'meta',   name:'Meta-análise',   color:'var(--meta)',   bg:'var(--meta-bg)',   text:'var(--meta-t)',   short:'Meta-an.'},
   {key:'acad',   name:'Academia',       color:'var(--acad)',   bg:'var(--acad)',      text:'var(--acad-t)',   short:'Academia'},
 ];
 const ITEM_MAP = Object.fromEntries(ITEMS.map(h=>[h.key,h]));
@@ -322,7 +320,9 @@ function loadView(){
 
 // ── Normalização / migração de dados salvos ───────────────────────────
 function cleanMode(m){
-  return {alloc:(m&&m.alloc)||{}, descs:(m&&m.descs)||{}, estudo:(m&&m.estudo)||0, acad:(m&&m.acad)||0};
+  const alloc={...((m&&m.alloc)||{})};
+  Object.keys(alloc).forEach(k=>{ if(alloc[k]==='meta') alloc[k]='estudo'; });   // versão anterior tinha um bloco "meta"
+  return {alloc, descs:(m&&m.descs)||{}, estudo:(m&&m.estudo)||0, acad:(m&&m.acad)||0};
 }
 function normalizeState(s){
   const out = {presets:Array.from({length:3},()=>({sem:emptyMode(),fer:emptyMode()})), active:0, ferias:true};
@@ -763,7 +763,7 @@ function buildFeriasSuggestion(){
   put(4,[14,15],'escult','Refinamento / texturização');
   put(4,[21,22],'jogos');
   put(6,[14,15,16],'anim','Bloco único de animação da semana');
-  put(5,[10,11],'meta','Curso de meta-análise: aula + exercícios (2h/semana). Sábado de manhã: sem trabalho, cabeça fresca.');
+  put(5,[10,11],'estudo','Curso de meta-análise: aula + exercícios (2h/semana). Sábado de manhã: sem trabalho, cabeça fresca.');
   return {alloc,descs,estudo:0,acad:0};
 }
 
@@ -859,7 +859,7 @@ function seedAltIfNeeded(){
   persistAll();
 }
 
-// Curso de meta-análise: 2h/semana nas grades de FÉRIAS que já têm conteúdo.
+// Curso de meta-análise: 2h/semana (como bloco de Estudo) nas grades de FÉRIAS que já têm conteúdo.
 // Sábado de manhã (10–12h): sem trabalho, mente descansada, e não disputa horário com os hobbies.
 // Só ocupa horário livre — nunca sobrescreve nada seu.
 const SEED_META_KEY='rotina_seed_meta1';
@@ -870,12 +870,12 @@ function seedMetaIfNeeded(){
   presets.forEach(p=>{
     const m=p.fer;
     if(!m||Object.keys(m.alloc).length===0) return;                         // grade de férias vazia: não mexe
-    if(Object.values(m.alloc).includes('meta')) return;                     // já tem
+    if(Object.values(m.descs).some(d=>/meta-an[aá]lise/i.test(d))) return;  // já tem
     const extra=new Set((MODES.fer.acad[m.acad]||MODES.fer.acad[0]).slots.concat((MODES.fer.estudo[m.estudo]||MODES.fer.estudo[0]).slots).map(s=>s.d+'|'+s.h));
     const free=(d,h)=>!BASE_FERIAS[d][h] && !extra.has(d+'|'+h) && !m.alloc[d+'|'+h];
     for(const [d,hs] of candidates){
       if(hs.every(h=>free(d,h))){
-        hs.forEach(h=>{m.alloc[d+'|'+h]='meta';});
+        hs.forEach(h=>{m.alloc[d+'|'+h]='estudo';});
         m.descs[d+'|'+hs[0]]='Curso de meta-análise: aula + exercícios (2h/semana)';
         changed++; break;
       }
