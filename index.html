@@ -246,6 +246,7 @@ const BASE_FERIAS = (()=>{
 
 // ── Modos dos sliders (Estudo / Academia extra) por período ───────────
 const WEEKDAYS = [0,1,2,3,4];
+const FREE_DAYS = [0,2,4];   // seg, qua, sex: dias sem entrega (entregas Shopee: ter e qui)
 const sl = (d,hs)=>hs.map(h=>({d,h}));
 const PROVA = [...sl(0,[11]),...sl(3,[16,17]),...sl(4,[19]),...sl(5,[9,10])];
 const MODES = {
@@ -265,9 +266,9 @@ const MODES = {
   fer: {
     estudo:[
       {label:'nenhum',      tag:'Sem estudo fixo nas férias', slots:[]},
-      {label:'leve 📖',     tag:'+ Seg–Sex 13h (1h antes dos hobbies)', slots:WEEKDAYS.map(d=>({d,h:13}))},
-      {label:'moderado 📚', tag:'+ Seg–Sex 13h e 20h (sempre antes de um hobby)',
-        slots:[...WEEKDAYS.map(d=>({d,h:13})),...WEEKDAYS.map(d=>({d,h:20}))]},
+      {label:'leve 📖',     tag:'+ Seg, Qua e Sex 13h (dias sem entrega)', slots:FREE_DAYS.map(d=>({d,h:13}))},
+      {label:'moderado 📚', tag:'+ Seg, Qua e Sex 13h e 20h',
+        slots:[...FREE_DAYS.map(d=>({d,h:13})),...FREE_DAYS.map(d=>({d,h:20}))]},
     ],
     acad:[
       {label:'padrão',   tag:'Seg–Sex 18h', slots:[]},
@@ -745,26 +746,76 @@ function importJSON(e){
 // para estudo opcional (slider); 14–16h = blocos longos de foco (3D, desenho,
 // animação); 18h academia; 21–22h noite leve (guitarra e, por último, jogos).
 // Hobbies pesados alternam dias para descansar; sábado livre; domingo só animação.
-function buildFeriasSuggestion(){
+// FÉRIAS com entregas Shopee às terças e quintas (8h–17h) e academia 18h seg–sex.
+// Lógica de cansaço/eficiência:
+//  • Seg/qua/sex (sem entrega): manhã = pico cognitivo → estudo e 3D (o trabalho mais exigente);
+//    depois do almoço (vale de sono) → atividades mais motoras/leves (desenho, guitarra).
+//  • Ter/qui (dia inteiro na rota + academia): à noite só 1h bem leve e cama cedo.
+//  • Máx. 2 hobbies por dia; jogos sempre por último; noites terminam até 22h (acorda às 6h).
+//  • Fim de semana: 3 variações conforme a Shopee liberar rota (sábado, domingo ou nenhum).
+function buildFeriasShopee(variant){
   const alloc={}, descs={};
   const put=(d,hours,key,desc)=>{
     hours.forEach(h=>{alloc[d+'|'+h]=key;});
     if(desc)descs[d+'|'+hours[0]]=desc;
   };
-  for(let d=0;d<5;d++) put(d,[8,9,10,11],'trab', d===0?'Entregas de manhã — ajuste o horário conforme a demanda':'');
-  put(0,[14,15],'guitar','Aquecimento, técnica e repertório');
-  put(0,[21,22],'jogos');
-  put(1,[14,15,16],'desenho','Bloco longo: estudo/esboço + projeto principal');
-  put(1,[21],'guitar','Revisão leve do que praticou na segunda');
-  put(2,[14,15,16],'escult','Sessão longa de modelagem — foco profundo');
-  put(2,[21,22],'jogos');
-  put(3,[14,15],'desenho','Continuar o projeto de terça');
-  put(3,[21,22],'guitar','Prática livre / música nova');
-  put(4,[14,15],'escult','Refinamento / texturização');
-  put(4,[21,22],'jogos');
-  put(6,[14,15,16],'anim','Bloco único de animação da semana');
-  put(5,[10,11],'estudo','Curso de meta-análise: aula + exercícios (2h/semana). Sábado de manhã: sem trabalho, cabeça fresca.');
+  const ROTA=[8,9,10,11,12,13,14,15,16];
+  // Segunda
+  put(0,[9,10],'estudo','Curso de meta-análise (2h/semana): manhã descansada, começo de semana');
+  put(0,[14,15,16],'desenho','Bloco de desenho/pintura — projeto principal (tarde: tarefa mais motora)');
+  put(0,[20,21],'jogos','Fecha o dia. Cama até 22h30.');
+  // Terça — entrega
+  put(1,ROTA,'trab','Rota Shopee 8h–17h (almoço durante a rota)');
+  put(1,[20],'guitar','1h leve depois da rota e da academia');
+  // Quarta
+  put(2,[9,10,11],'escult','Melhor bloco 3D da semana: manhã livre, foco profundo (3h)');
+  put(2,[15,16],'guitar','Técnica + repertório');
+  // Quinta — entrega
+  put(3,ROTA,'trab','Rota Shopee 8h–17h');
+  put(3,[20],'desenho','Esboço leve — sem projeto pesado depois da rota');
+  // Sexta
+  put(4,[9,10,11],'escult','Continuar/refinar o 3D (3h)');
+  put(4,[15,16],'desenho','Estudo + projeto');
+  // Fim de semana
+  if(variant==='sab'){            // trabalha sábado, domingo livre
+    put(5,ROTA,'trab','Rota Shopee de sábado (se liberarem uma boa)');
+    put(6,[14,15,16],'anim','Único dia de animação: bloco inteiro, sem interrupções');
+    put(6,[20,21],'jogos','Fecha o domingo. Segunda começa cedo.');
+  } else if(variant==='dom'){     // trabalha domingo, sábado livre
+    put(5,[14,15,16],'anim','Animação no sábado (domingo é dia de rota)');
+    put(5,[21,22],'jogos','Noite livre');
+    put(6,ROTA,'trab','Rota Shopee de domingo (se liberarem uma boa)');
+  } else {                         // fim de semana livre
+    put(5,[10,11],'escult','Sessão extra de 3D (opcional)');
+    put(6,[14,15,16],'anim','Único dia de animação: bloco inteiro');
+    put(6,[20,21],'jogos','Fecha o domingo');
+  }
   return {alloc,descs,estudo:0,acad:0};
+}
+function buildFeriasSuggestion(){ return buildFeriasShopee('livre'); }
+
+// Aplica as 3 variações nas grades de férias que estiverem vazias ou que ainda sejam o plano
+// antigo (trabalho todo dia de manhã). Nada seu é sobrescrito sem backup.
+const SEED_SHOPEE_KEY='rotina_seed_shopee1';
+function seedShopeeIfNeeded(){
+  try{ if(localStorage.getItem(SEED_SHOPEE_KEY)) return; localStorage.setItem(SEED_SHOPEE_KEY,'1'); }catch(e){ return; }
+  const oldPlan=m=>m.alloc['0|8']==='trab' && m.alloc['0|11']==='trab' && m.alloc['2|11']==='trab' && !m.alloc['1|12'];
+  const variants=['sab','dom','livre'];
+  const replaced={}; let first=-1;
+  presets.forEach((p,i)=>{
+    const m=p.fer;
+    const empty=Object.keys(m.alloc).length===0;
+    if(!empty && !oldPlan(m)) return;
+    if(!empty) replaced[i]=JSON.parse(JSON.stringify(m));       // backup do plano antigo
+    p.fer=buildFeriasShopee(variants[i]);
+    if(first<0) first=i;
+  });
+  if(first<0) return;
+  try{ if(Object.keys(replaced).length) localStorage.setItem('rotina_backup_fer_pre_shopee',JSON.stringify(replaced)); }catch(e){}
+  ferias=true; activePreset=first;
+  loadView(); renderPresetBtns(); renderFeriasBtn(); render();
+  persistAll();
+  toast('Férias com entregas Shopee (ter/qui) carregadas nos presets');
 }
 
 // SEMESTRE (Turma A) — pensado em cansaço e eficiência cognitiva:
@@ -915,6 +966,7 @@ function seedIfNeeded(){
   seedIfNeeded();
   seedAltIfNeeded();
   seedMetaIfNeeded();
+  seedShopeeIfNeeded();
   applyModeLabels();
   renderFeriasBtn();
   render();
