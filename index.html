@@ -750,8 +750,9 @@ function importJSON(e){
 // Lógica de cansaço/eficiência:
 //  • Seg/qua/sex (sem entrega): manhã = pico cognitivo → estudo e 3D (o trabalho mais exigente);
 //    depois do almoço (vale de sono) → atividades mais motoras/leves (desenho, guitarra).
-//  • Ter/qui (dia inteiro na rota + academia): à noite só 1h bem leve e cama cedo.
-//  • Máx. 2 hobbies por dia; jogos sempre por último; noites terminam até 22h (acorda às 6h).
+//  • Rotina fixa todo dia: guitarra às 19h (hábito diário; o bloco é de 1h, use 30 min se quiser
+//    jantar na outra metade) e jogos a partir das 20h, sempre como última atividade.
+//  • Ter/qui (dia inteiro na rota + academia): à noite só guitarra + 1h de jogos e cama cedo.
 //  • Fim de semana: 3 variações conforme a Shopee liberar rota (sábado, domingo ou nenhum).
 function buildFeriasShopee(variant){
   const alloc={}, descs={};
@@ -760,19 +761,17 @@ function buildFeriasShopee(variant){
     if(desc)descs[d+'|'+hours[0]]=desc;
   };
   const ROTA=[8,9,10,11,12,13,14,15,16];
+  const GUITAR='Guitarra diária: 30 min a 1h (escalas, música em andamento). Jante na outra metade.';
   // Segunda
   put(0,[9,10],'estudo','Curso de meta-análise (2h/semana): manhã descansada, começo de semana');
   put(0,[14,15,16],'desenho','Bloco de desenho/pintura — projeto principal (tarde: tarefa mais motora)');
-  put(0,[20,21],'jogos','Fecha o dia. Cama até 22h30.');
   // Terça — entrega
   put(1,ROTA,'trab','Rota Shopee 8h–17h (almoço durante a rota)');
-  put(1,[20],'guitar','1h leve depois da rota e da academia');
   // Quarta
   put(2,[9,10,11],'escult','Melhor bloco 3D da semana: manhã livre, foco profundo (3h)');
-  put(2,[15,16],'guitar','Técnica + repertório');
+  put(2,[15,16],'guitar','Sessão mais longa: técnica + música nova');
   // Quinta — entrega
   put(3,ROTA,'trab','Rota Shopee 8h–17h');
-  put(3,[20],'desenho','Esboço leve — sem projeto pesado depois da rota');
   // Sexta
   put(4,[9,10,11],'escult','Continuar/refinar o 3D (3h)');
   put(4,[15,16],'desenho','Estudo + projeto');
@@ -780,15 +779,20 @@ function buildFeriasShopee(variant){
   if(variant==='sab'){            // trabalha sábado, domingo livre
     put(5,ROTA,'trab','Rota Shopee de sábado (se liberarem uma boa)');
     put(6,[14,15,16],'anim','Único dia de animação: bloco inteiro, sem interrupções');
-    put(6,[20,21],'jogos','Fecha o domingo. Segunda começa cedo.');
   } else if(variant==='dom'){     // trabalha domingo, sábado livre
     put(5,[14,15,16],'anim','Animação no sábado (domingo é dia de rota)');
-    put(5,[21,22],'jogos','Noite livre');
     put(6,ROTA,'trab','Rota Shopee de domingo (se liberarem uma boa)');
   } else {                         // fim de semana livre
     put(5,[10,11],'escult','Sessão extra de 3D (opcional)');
     put(6,[14,15,16],'anim','Único dia de animação: bloco inteiro');
-    put(6,[20,21],'jogos','Fecha o domingo');
+  }
+  // Guitarra todo dia às 19h
+  for(let d=0;d<7;d++) put(d,[19],'guitar',GUITAR);
+  // Jogos todo dia a partir das 20h (2h nos dias livres; 1h em dia de rota/treino pesado)
+  const rota=new Set([1,3]); if(variant==='sab')rota.add(5); if(variant==='dom')rota.add(6);
+  for(let d=0;d<7;d++){
+    if(rota.has(d)) put(d,[20],'jogos','1h e cama cedo — dia de rota');
+    else put(d,[20,21],'jogos','Fecha o dia');
   }
   return {alloc,descs,estudo:0,acad:0};
 }
@@ -812,6 +816,7 @@ function seedShopeeIfNeeded(){
   });
   if(first<0) return;
   try{ if(Object.keys(replaced).length) localStorage.setItem('rotina_backup_fer_pre_shopee',JSON.stringify(replaced)); }catch(e){}
+  try{ localStorage.setItem('rotina_seed_shopee2','1'); }catch(e){}
   ferias=true; activePreset=first;
   loadView(); renderPresetBtns(); renderFeriasBtn(); render();
   persistAll();
@@ -960,6 +965,35 @@ function seedIfNeeded(){
   toast(semIdx>=0 ? `Sugestão de semestre carregada no preset ${semIdx+1}` : 'Sugestão de férias carregada no preset 3');
 }
 
+// Atualização: guitarra todo dia às 19h e jogos todo dia a partir das 20h.
+//  • Grade de férias ainda igual à versão anterior (v1): troca pela nova (backup em rotina_backup_fer_pre_shopee2).
+//  • Grade que você editou: só preenche horários livres às 19h (guitarra) e 20h (jogos), sem mexer no resto.
+const SEED_SHOPEE2_KEY='rotina_seed_shopee2';
+function seedShopee2IfNeeded(){
+  try{ if(localStorage.getItem(SEED_SHOPEE2_KEY)) return; localStorage.setItem(SEED_SHOPEE2_KEY,'1'); }catch(e){ return; }
+  const variants=['sab','dom','livre'];
+  const isV1=m=>m.alloc['1|20']==='guitar' && m.alloc['3|20']==='desenho' && m.alloc['0|9']==='estudo' && m.alloc['1|8']==='trab' && m.alloc['3|16']==='trab';
+  const replaced={}; let changed=0;
+  presets.forEach((p,i)=>{
+    const m=p.fer;
+    if(!m||Object.keys(m.alloc).length===0) return;
+    if(isV1(m)){ replaced[i]=JSON.parse(JSON.stringify(m)); p.fer=buildFeriasShopee(variants[i]); changed++; return; }
+    const extra=new Set((MODES.fer.acad[m.acad]||MODES.fer.acad[0]).slots.concat((MODES.fer.estudo[m.estudo]||MODES.fer.estudo[0]).slots).map(x=>x.d+'|'+x.h));
+    const free=(d,h)=>!BASE_FERIAS[d][h] && !extra.has(d+'|'+h) && !m.alloc[d+'|'+h];
+    let added=0;
+    for(let d=0;d<7;d++){
+      if(free(d,19)){ m.alloc[d+'|19']='guitar'; added++; }
+      if(free(d,20)){ m.alloc[d+'|20']='jogos'; added++; }
+    }
+    if(added) changed++;
+  });
+  if(!changed) return;
+  try{ if(Object.keys(replaced).length) localStorage.setItem('rotina_backup_fer_pre_shopee2',JSON.stringify(replaced)); }catch(e){}
+  loadView(); render();   // recarrega a grade em tela antes de salvar
+  persistAll();
+  toast('Guitarra às 19h e jogos às 20h todos os dias (férias)');
+}
+
 // ── Init ──────────────────────────────────────────────────────────────
 (async()=>{
   await loadAll();
@@ -967,6 +1001,7 @@ function seedIfNeeded(){
   seedAltIfNeeded();
   seedMetaIfNeeded();
   seedShopeeIfNeeded();
+  seedShopee2IfNeeded();
   applyModeLabels();
   renderFeriasBtn();
   render();
